@@ -125,11 +125,20 @@ const emailTools = [
         },
         body: {
           type: "string",
-          description: "Email body content (plain text or HTML)"
+          description: "Email body, as plain text or HTML. Plain text is formatted for Outlook: lines starting with '- ' or '1. ' become real lists. Use HTML (<p>, <ul>, <b>, <a>) for bold or links. End with the sign-off (e.g. 'Best,' and a first name): the saved signature already carries contact details."
         },
         isHtml: {
           type: "boolean",
-          description: "Set to true to send as HTML, false for plain text. If not specified, auto-detects based on <html> tag presence."
+          description: "Whether body is HTML (true) or plain text (false). Detected from the markup when omitted."
+        },
+        attachments: {
+          type: "array",
+          items: { type: "string" },
+          description: "Absolute paths of local files to attach, up to 150 MB each. Attach every file the body mentions."
+        },
+        signature: {
+          type: "boolean",
+          description: "Whether to add the saved signature below the body. Default: true"
         },
         importance: {
           type: "string",
@@ -165,7 +174,7 @@ const emailTools = [
         },
         body: {
           type: "string",
-          description: "Your reply text, placed above the quoted original"
+          description: "Your reply text, placed above the quoted original. Plain text is formatted for Outlook: lines starting with '- ' or '1. ' become real lists. Use HTML (<p>, <ul>, <b>, <a>) for bold or links."
         },
         replyAll: {
           type: "boolean",
@@ -185,7 +194,16 @@ const emailTools = [
         },
         isHtml: {
           type: "boolean",
-          description: "Set to true to treat body as HTML, false for plain text. If not specified, auto-detects based on <html> tag presence."
+          description: "Whether body is HTML (true) or plain text (false). Detected from the markup when omitted."
+        },
+        attachments: {
+          type: "array",
+          items: { type: "string" },
+          description: "Absolute paths of local files to attach, up to 150 MB each. Attach every file the body mentions."
+        },
+        signature: {
+          type: "boolean",
+          description: "Whether to add the saved signature below the reply. Default: false"
         },
         importance: {
           type: "string",
@@ -221,7 +239,7 @@ const emailTools = [
         },
         body: {
           type: "string",
-          description: "Your comment, placed above the forwarded message"
+          description: "Your comment, placed above the forwarded message. Plain text is formatted for Outlook: lines starting with '- ' or '1. ' become real lists. Use HTML (<p>, <ul>, <b>, <a>) for bold or links."
         },
         cc: {
           type: "string",
@@ -233,7 +251,16 @@ const emailTools = [
         },
         isHtml: {
           type: "boolean",
-          description: "Set to true to treat body as HTML, false for plain text. If not specified, auto-detects based on <html> tag presence."
+          description: "Whether body is HTML (true) or plain text (false). Detected from the markup when omitted."
+        },
+        attachments: {
+          type: "array",
+          items: { type: "string" },
+          description: "Absolute paths of local files to attach, up to 150 MB each. Attach every file the body mentions."
+        },
+        signature: {
+          type: "boolean",
+          description: "Whether to add the saved signature below the comment. Default: false"
         },
         importance: {
           type: "string",

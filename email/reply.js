@@ -10,26 +10,13 @@ const { callGraphAPI } = require('../utils/graph-api');
 const { ensureAuthenticated } = require('../auth');
 const { formatRecipients, describeRecipients } = require('./recipient-utils');
 const { parseSendTime, DEFERRED_SEND_TIME_PROPERTY } = require('./schedule');
+const { COMPOSE_FONT, BLANK_LINE, escapeHtml, renderBody } = require('./body-format');
+const { resolveSignature } = require('./signature');
+const { readAttachments, attachFiles, describeAttachments } = require('./attachments');
 
 function textResponse(text) {
   return { content: [{ type: "text", text }] };
 }
-
-function escapeHtml(value) {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
-}
-
-function isHtmlBody(body, isHtml) {
-  if (isHtml === true) return true;
-  if (isHtml === false) return false;
-  return typeof body === 'string' && body.toLowerCase().includes('<html');
-}
-
-// Outlook's own compose font; without it the new text renders in the client's default serif.
-const COMPOSE_FONT = 'font-family:Calibri,sans-serif; font-size:11pt';
 
 // Graph's own divider is a <hr> + #divRplyFwdMsg block stamped in UTC; desktop Outlook emits a
 // Word-style bordered block in local time, which is what people expect to see in a thread.
@@ -195,40 +182,32 @@ function asHtmlBlock(text) {
  * @param {object} draftBody - The draft's existing body ({ contentType, content })
  * @param {boolean|undefined} isHtml - Explicit content type for the new text
  * @param {object|null} original - Original message, used to rebuild a plain-text draft as HTML
+ * @param {string} signature - Signature HTML, or '' for none
  * @returns {object} - Graph itemBody
  */
-function composeBody(body, draftBody, isHtml, original) {
+function composeBody(body, draftBody, isHtml, original, signature = '') {
   const quotedType = ((draftBody && draftBody.contentType) || 'text').toLowerCase();
   const quoted = (draftBody && draftBody.content) || '';
-  const newIsHtml = isHtmlBody(body, isHtml);
-  const inner = newIsHtml ? body : escapeHtml(body).replace(/\n/g, '<br>');
+  const inner = renderBody(body, isHtml) + (signature ? BLANK_LINE + signature : '');
   const injected = `<div dir="ltr" style="${COMPOSE_FONT}">${inner}</div><div id="appendonsend"></div>`;
-
-  if (quotedType !== 'html' && !newIsHtml) {
-    // Graph replies to a plain-text message in kind; rebuild it as HTML so the reply looks the same
-    // whatever format the original used.
-    const divider = buildDivider(original);
-    const quotedText = quotedFromText(quoted);
-
-    if (!divider || quotedText === null) {
-      return { contentType: 'text', content: quoted ? `${body}\n\n${quoted}` : body };
-    }
-
-    return {
-      contentType: 'html',
-      content: injected + SPACER + divider + SPACER + asHtmlBlock(quotedText)
-    };
-  }
 
   if (!quoted) {
     return { contentType: 'html', content: injected };
   }
 
-  const content = quotedType === 'html'
-    ? insertIntoBody(quoted, injected)
-    : `${injected}<pre>${escapeHtml(quoted)}</pre>`;
+  if (quotedType === 'html') {
+    return { contentType: 'html', content: insertIntoBody(quoted, injected) };
+  }
 
-  return { contentType: 'html', content };
+  // Graph replies to a plain-text message in kind; rebuild it as HTML so the reply looks the same
+  // whatever format the original used.
+  const divider = buildDivider(original);
+  const quotedText = quotedFromText(quoted);
+  const quote = !divider || quotedText === null
+    ? SPACER + asHtmlBlock(quoted)
+    : SPACER + divider + SPACER + asHtmlBlock(quotedText);
+
+  return { contentType: 'html', content: injected + quote };
 }
 
 /**
@@ -306,7 +285,9 @@ function replyBaseRecipients(action, draft, original, owner) {
  * @returns {object} - MCP response
  */
 async function createAndDeliver(action, args) {
-  const { id, body = '', to, cc, bcc, importance, isHtml, sendAt, saveAsDraft = false } = args || {};
+  const {
+    id, body = '', to, cc, bcc, importance, isHtml, sendAt, saveAsDraft = false, signature, attachments
+  } = args || {};
   const verb = action === 'createForward' ? 'forward' : 'reply';
 
   if (!id) {
@@ -330,7 +311,17 @@ async function createAndDeliver(action, args) {
     }
   }
 
+  const { files, error: attachmentError } = readAttachments(attachments);
+  if (attachmentError) {
+    return textResponse(attachmentError);
+  }
+
   try {
+    const signed = resolveSignature(signature, false);
+    if (signed.error) {
+      return textResponse(signed.error);
+    }
+
     const accessToken = await ensureAuthenticated();
 
     // The draft never carries the original's send time, so fetch it in parallel to restamp the divider.
@@ -349,10 +340,8 @@ async function createAndDeliver(action, args) {
       return textResponse(`Graph returned no draft for the ${verb}, so nothing was sent.`);
     }
 
-    const composed = composeBody(body, draft.body, isHtml, original);
-    if (composed.contentType === 'html') {
-      composed.content = replaceDivider(composed.content, original);
-    }
+    const composed = composeBody(body, draft.body, isHtml, original, signed.html);
+    composed.content = replaceDivider(composed.content, original);
 
     const update = { body: composed };
 
@@ -374,9 +363,11 @@ async function createAndDeliver(action, args) {
     }
 
     await callGraphAPI(accessToken, 'PATCH', `me/messages/${draft.id}`, update);
+    await attachFiles(accessToken, draft.id, files);
 
     const summary = `Subject: ${draft.subject || '(no subject)'}\n` +
-                    `Recipients: ${describeRecipients(toRecipients, ccRecipients, bccRecipients)}`;
+                    `Recipients: ${describeRecipients(toRecipients, ccRecipients, bccRecipients)}` +
+                    describeAttachments(files);
 
     if (saveAsDraft) {
       return textResponse(

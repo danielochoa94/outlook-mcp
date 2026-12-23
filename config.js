@@ -32,6 +32,7 @@ module.exports = {
   CALENDAR_SELECT_FIELDS: 'id,subject,start,end,location,bodyPreview,isAllDay,recurrence,attendees',
 
   // Email constants
+  SIGNATURE_PATH: process.env.OUTLOOK_SIGNATURE_PATH || path.join(homeDir, '.outlook-mcp-signature.html'),
   EMAIL_SELECT_FIELDS: 'id,subject,from,toRecipients,ccRecipients,receivedDateTime,bodyPreview,hasAttachments,importance,isRead',
   EMAIL_DETAIL_FIELDS: 'id,subject,from,toRecipients,ccRecipients,bccRecipients,receivedDateTime,bodyPreview,body,hasAttachments,importance,isRead,internetMessageHeaders',
   

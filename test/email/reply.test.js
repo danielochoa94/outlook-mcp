@@ -10,6 +10,10 @@ const {
 } = require('../../email/reply');
 const { callGraphAPI } = require('../../utils/graph-api');
 const { ensureAuthenticated } = require('../../auth');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const config = require('../../config');
 
 jest.mock('../../utils/graph-api');
 jest.mock('../../auth');
@@ -57,26 +61,32 @@ describe('composeBody', () => {
     );
   });
 
-  test('stays plain text when there is no divider to rebuild from', () => {
+  test('keeps the quote as Graph wrote it when there is no divider to rebuild from', () => {
     const result = composeBody('thanks', { contentType: 'text', content: '> original' });
 
-    expect(result).toEqual({ contentType: 'text', content: 'thanks\n\n> original' });
+    expect(result.contentType).toBe('html');
+    expect(result.content).toMatch(/thanks<\/div>.*&gt; original/);
   });
 
   test('honours isHtml=false against an HTML-looking body', () => {
     const result = composeBody('<html>hi</html>', { contentType: 'text', content: 'original' }, false);
 
-    expect(result).toEqual({ contentType: 'text', content: '<html>hi</html>\n\noriginal' });
+    expect(result.content).toContain('&lt;html&gt;hi&lt;/html&gt;');
+  });
+
+  test('places the signature between the new text and the quote', () => {
+    const quoted = '<html><body><div>original</div></body></html>';
+
+    const result = composeBody('hi', { contentType: 'html', content: quoted }, undefined, null, '<p>SIG</p>');
+
+    expect(result.content).toMatch(/hi.*<p>SIG<\/p>.*original/);
   });
 
   test('wraps a plain quote when the new text is HTML', () => {
     const result = composeBody('<b>hi</b>', { contentType: 'text', content: 'a < b' }, true);
 
-    expect(result).toEqual({
-      contentType: 'html',
-      content: '<div dir="ltr" style="font-family:Calibri,sans-serif; font-size:11pt"><b>hi</b></div>' +
-               '<div id="appendonsend"></div><pre>a &lt; b</pre>'
-    });
+    expect(result.contentType).toBe('html');
+    expect(result.content).toMatch(/<b>hi<\/b><\/div>.*a &lt; b/);
   });
 });
 
@@ -247,10 +257,16 @@ describe('composeBody on a plain-text draft', () => {
     expect(result.content).not.toContain('<script>');
   });
 
-  test('falls back to plain text when the original could not be fetched', () => {
+  test('rebuilds the divider for an HTML reply too', () => {
+    const result = composeBody('<p>hi</p>', { contentType: 'text', content: TEXT_DRAFT }, undefined, ORIGINAL);
+
+    expect(result.content).toContain('border-top:solid #E1E1E1 1.0pt');
+    expect(result.content).not.toContain('___');
+  });
+
+  test('keeps the underscore divider when the original could not be fetched', () => {
     const result = composeBody('hi', { contentType: 'text', content: TEXT_DRAFT }, undefined, null);
 
-    expect(result.contentType).toBe('text');
     expect(result.content).toContain('___');
   });
 });
@@ -510,5 +526,63 @@ describe('handleForwardEmail', () => {
 
     expect(textOf(result)).toMatch(/Recipient \(to\) is required/);
     expect(callGraphAPI).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('signature and attachments on replies', () => {
+  const originalSignaturePath = config.SIGNATURE_PATH;
+  let dir;
+  let file;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    ensureAuthenticated.mockResolvedValue('token');
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reply-'));
+    config.SIGNATURE_PATH = path.join(dir, 'signature.html');
+    fs.writeFileSync(config.SIGNATURE_PATH, '<p>SIG</p>');
+    file = path.join(dir, 'invoice.pdf');
+    fs.writeFileSync(file, 'pdf');
+  });
+
+  afterEach(() => {
+    fs.rmSync(dir, { recursive: true });
+    config.SIGNATURE_PATH = originalSignaturePath;
+  });
+
+  test('signs a reply only when asked', async () => {
+    mockGraph();
+
+    await handleReplyEmail({ id: 'msg-1', body: 'hi' });
+    expect(patchPayload().body.content).not.toContain('SIG');
+
+    callGraphAPI.mockClear();
+    await handleReplyEmail({ id: 'msg-1', body: 'hi', signature: true });
+    expect(patchPayload().body.content).toContain('<p>SIG</p>');
+  });
+
+  test.each([
+    ['reply', handleReplyEmail, {}],
+    ['forward', handleForwardEmail, { to: 'peer@example.com' }]
+  ])('attaches files to a %s before sending', async (verb, handler, extra) => {
+    mockGraph();
+
+    const result = await handler({ id: 'msg-1', body: 'hi', attachments: [file], ...extra });
+
+    const posts = callGraphAPI.mock.calls.filter(call => call[1] === 'POST').map(call => call[2]);
+    expect(posts.slice(1)).toEqual(['me/messages/draft-1/attachments', 'me/messages/draft-1/send']);
+    expect(textOf(result)).toMatch(/invoice\.pdf/);
+  });
+
+  test('discards the draft and sends nothing when an attachment fails', async () => {
+    callGraphAPI.mockImplementation((token, method, endpoint) =>
+      endpoint.endsWith('/attachments') ? Promise.reject(new Error('status 413')) : Promise.resolve(draftFixture()));
+
+    const result = await handleReplyEmail({ id: 'msg-1', body: 'hi', attachments: [file] });
+
+    const calls = callGraphAPI.mock.calls.map(call => `${call[1]} ${call[2]}`);
+    expect(calls).toContain('DELETE me/messages/draft-1');
+    expect(calls).not.toContain('POST me/messages/draft-1/send');
+    expect(textOf(result)).toMatch(/413/);
   });
 });

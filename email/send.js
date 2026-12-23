@@ -9,6 +9,9 @@ const { callGraphAPI } = require('../utils/graph-api');
 const { ensureAuthenticated } = require('../auth');
 const { formatRecipients, describeRecipients } = require('./recipient-utils');
 const { parseSendTime, DEFERRED_SEND_TIME_PROPERTY } = require('./schedule');
+const { renderDocument } = require('./body-format');
+const { resolveSignature } = require('./signature');
+const { readAttachments, attachFiles, describeAttachments } = require('./attachments');
 
 function textResponse(text) {
   return { content: [{ type: "text", text }] };
@@ -22,7 +25,7 @@ function textResponse(text) {
 async function handleSendEmail(args) {
   const {
     to, cc, bcc, subject, body, importance = 'normal',
-    saveToSentItems = true, isHtml, sendAt, saveAsDraft = false
+    saveToSentItems = true, isHtml, sendAt, saveAsDraft = false, signature, attachments
   } = args || {};
 
   if (!to) {
@@ -49,7 +52,21 @@ async function handleSendEmail(args) {
     }
   }
 
+  const { files, error: attachmentError } = readAttachments(attachments);
+  if (attachmentError) {
+    return textResponse(attachmentError);
+  }
+
+  if (files.length > 0 && !saveToSentItems && !sendAt && !saveAsDraft) {
+    return textResponse("saveToSentItems=false cannot be combined with attachments.");
+  }
+
   try {
+    const signed = resolveSignature(signature, true);
+    if (signed.error) {
+      return textResponse(signed.error);
+    }
+
     const accessToken = await ensureAuthenticated();
 
     const toRecipients = formatRecipients(to);
@@ -60,29 +77,27 @@ async function handleSendEmail(args) {
       return textResponse("No valid recipient addresses were found in 'to'. A recipient is required.");
     }
 
-    const contentType = isHtml === true ? 'html' :
-                        isHtml === false ? 'text' :
-                        body.toLowerCase().includes('<html') ? 'html' : 'text';
-
     const message = {
       subject,
-      body: { contentType, content: body },
+      body: { contentType: 'html', content: renderDocument(body, isHtml, signed.html) },
       toRecipients,
       ccRecipients: ccRecipients.length > 0 ? ccRecipients : undefined,
       bccRecipients: bccRecipients.length > 0 ? bccRecipients : undefined,
       importance
     };
 
-    const summary = `Subject: ${subject}\nRecipients: ${describeRecipients(toRecipients, ccRecipients, bccRecipients)}`;
+    const summary = `Subject: ${subject}\nRecipients: ${describeRecipients(toRecipients, ccRecipients, bccRecipients)}` +
+                    describeAttachments(files) + (signed.note ? `\n${signed.note}` : '');
 
-    if (!sendTime && !saveAsDraft) {
+    // sendMail returns no id, so point the caller at the only way to thread a follow-up onto this.
+    const sentResponse = () => textResponse(
+      `Email sent successfully!\n\n${summary}\nMessage Length: ${body.length} characters\n\n` +
+      `To follow up on this thread later, find it with 'list-emails' (folder: 'sent') and pass its ID to 'reply-email'.`
+    );
+
+    if (!sendTime && !saveAsDraft && files.length === 0) {
       await callGraphAPI(accessToken, 'POST', 'me/sendMail', { message, saveToSentItems });
-
-      // sendMail returns no id, so point the caller at the only way to thread a follow-up onto this.
-      return textResponse(
-        `Email sent successfully!\n\n${summary}\nMessage Length: ${body.length} characters\n\n` +
-        `To follow up on this thread later, find it with 'list-emails' (folder: 'sent') and pass its ID to 'reply-email'.`
-      );
+      return sentResponse();
     }
 
     if (sendTime) {
@@ -92,8 +107,10 @@ async function handleSendEmail(args) {
     const draft = await callGraphAPI(accessToken, 'POST', 'me/messages', message);
 
     if (!draft || !draft.id) {
-      return textResponse(`Draft creation returned no message id, so the email was not ${sendTime ? 'scheduled' : 'saved'}.`);
+      return textResponse(`Draft creation returned no message id, so the email was not ${sendTime ? 'scheduled' : saveAsDraft ? 'saved' : 'sent'}.`);
     }
+
+    await attachFiles(accessToken, draft.id, files);
 
     if (saveAsDraft) {
       return textResponse(
@@ -104,6 +121,10 @@ async function handleSendEmail(args) {
 
     // Sending a deferred draft queues it; Exchange releases it at the deferred time.
     await callGraphAPI(accessToken, 'POST', `me/messages/${draft.id}/send`);
+
+    if (!sendTime) {
+      return sentResponse();
+    }
 
     return textResponse(
       `Email scheduled successfully!\n\n${summary}\n` +

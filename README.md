@@ -164,6 +164,12 @@ Sovereign cloud users can override the authority host:
 MS_AUTHORITY_HOST=https://login.microsoftonline.us
 ```
 
+### Email signature
+
+Microsoft Graph does not expose Outlook signatures, so `send-email` reads yours from `~/.outlook-mcp-signature.html`.
+Set `OUTLOOK_SIGNATURE_PATH` to use another file.
+New emails are signed by default, and replies and forwards only when called with `signature: true`.
+
 ## MCP client configuration
 
 Use an absolute WSL path to `index.js`.
@@ -230,6 +236,7 @@ npm start
 
 ## Notes
 
+- `send-email`, `reply-email`, and `forward-email` attach files from paths on the machine running the MCP server.
 - `download-sharepoint-file` and `upload-sharepoint-file` read or write paths on the machine running the MCP server.
 - Permanent email deletion is irreversible.
 - Deleting a SharePoint item moves it to the site's recycle bin.

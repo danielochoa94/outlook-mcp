@@ -7,6 +7,7 @@ const https = require('https');
 const config = require('../config');
 const { callGraphAPI } = require('../utils/graph-api');
 const { ensureAuthenticated } = require('../auth');
+const { uploadChunk } = require('../utils/upload-chunk');
 
 /**
  * Upload a file to a SharePoint document library
@@ -180,41 +181,6 @@ async function chunkedUpload(accessToken, siteId, driveId, folderId, destination
   }
 
   throw new Error('Chunked upload completed without receiving final response');
-}
-
-function uploadChunk(uploadUrl, chunk, rangeStart, rangeEnd, totalSize) {
-  return new Promise((resolve, reject) => {
-    const options = {
-      method: 'PUT',
-      headers: {
-        'Content-Length': chunk.length,
-        'Content-Range': `bytes ${rangeStart}-${rangeEnd}/${totalSize}`
-      }
-    };
-
-    const request = https.request(uploadUrl, options, (response) => {
-      let data = '';
-      response.on('data', (part) => { data += part; });
-      response.on('end', () => {
-        if (response.statusCode >= 200 && response.statusCode < 300) {
-          try {
-            resolve(JSON.parse(data));
-          } catch {
-            resolve({});
-          }
-        } else {
-          reject(new Error(`Chunk upload failed with status ${response.statusCode}: ${data}`));
-        }
-      });
-    });
-
-    request.on('error', (error) => {
-      reject(new Error(`Network error during chunk upload: ${error.message}`));
-    });
-
-    request.write(chunk);
-    request.end();
-  });
 }
 
 function formatSize(bytes) {

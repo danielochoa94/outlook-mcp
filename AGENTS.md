@@ -28,7 +28,7 @@ This is a modular MCP (Model Context Protocol) server that provides Claude with 
 Each module exports tools and handlers:
 - `auth/` - OAuth 2.0 authentication with token management
 - `calendar/` - Calendar operations (list, create, accept, decline, delete events)
-- `email/` - Email management (list, search, read, send, reply, forward, mark as read). Send, reply and forward each take `sendAt` to schedule and `saveAsDraft` to stop at a draft. Replying to a message the mailbox owner sent addresses the original's recipients instead of the owner
+- `email/` - Email management (list, search, read, send, reply, forward, mark as read). Send, reply and forward each take `sendAt` to schedule and `saveAsDraft` to stop at a draft. Replying to a message the mailbox owner sent addresses the original's recipients instead of the owner. All three always send HTML (`body-format.js` turns typed bullets and numbers into lists), take `attachments` as absolute local paths, and take `signature` (default on for new mail, off for replies and forwards), read from `~/.outlook-mcp-signature.html`
 - `folder/` - Folder operations (list, create, move)
 - `rules/` - Email rules management. `create-rule` takes `recipientContains` to match addresses or domains anywhere in To or CC, which catches mail addressed to someone else that copies a known address
 - `todo/` - Microsoft To Do operations (list/create/delete lists, list/create/update/complete/delete tasks)
