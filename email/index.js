@@ -147,7 +147,7 @@ const emailTools = [
         },
         saveToSentItems: {
           type: "boolean",
-          description: "Whether to save the email to sent items. Only applies when sending immediately."
+          description: "Whether to save the email to sent items. Only applies when sending immediately. Cannot be false when there are attachments. Default: true"
         },
         sendAt: {
           type: "string",
@@ -174,7 +174,7 @@ const emailTools = [
         },
         body: {
           type: "string",
-          description: "Your reply text, placed above the quoted original. Plain text is formatted for Outlook: lines starting with '- ' or '1. ' become real lists. Use HTML (<p>, <ul>, <b>, <a>) for bold or links."
+          description: "Your reply text, placed above the quoted original. Plain text is formatted for Outlook: lines starting with '- ' or '1. ' become real lists. Use HTML (<p>, <ul>, <b>, <a>) for bold or links. End with just a first name: no signature is added by default."
         },
         replyAll: {
           type: "boolean",
@@ -239,7 +239,7 @@ const emailTools = [
         },
         body: {
           type: "string",
-          description: "Your comment, placed above the forwarded message. Plain text is formatted for Outlook: lines starting with '- ' or '1. ' become real lists. Use HTML (<p>, <ul>, <b>, <a>) for bold or links."
+          description: "Your comment, placed above the forwarded message. Plain text is formatted for Outlook: lines starting with '- ' or '1. ' become real lists. Use HTML (<p>, <ul>, <b>, <a>) for bold or links. End with just a first name: no signature is added by default."
         },
         cc: {
           type: "string",

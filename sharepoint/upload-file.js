@@ -162,7 +162,7 @@ async function chunkedUpload(accessToken, siteId, driveId, folderId, destination
   });
 
   const uploadUrl = session.uploadUrl;
-  const chunkSize = 3.25 * 1024 * 1024; // 3.25 MB chunks (must be multiple of 320 KiB)
+  const chunkSize = 10 * 320 * 1024; // Graph requires a multiple of 320 KiB
   const fileBuffer = fs.readFileSync(localPath);
   let offset = 0;
 
